@@ -225,13 +225,25 @@ async function decide(prev, word, b64) {
 let trModel = null;
 async function transcribe(b64) {
   const audio = {inline_data:{mime_type:'audio/wav', data:b64}};
-  const list = trModel ? [trModel] : ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite'];
+  const all = ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite'];
+  const list = trModel ? [trModel].concat(all.filter(x => x !== trModel)) : all;
   let last;
   for (const m of list) {
-    const parts = m.includes('transcribe') ? [audio] : [{text:'この音声で話された日本語の単語だけを出力してください。聞き取れなければ何も出力しないでください。'}, audio];
-    try { const j = await post(API + '/models/' + m + ':generateContent', {contents:[{role:'user', parts}]}); trModel = m; return partsText(j); }
+    const isTr = m.includes('transcribe');
+    const parts = isTr ? [audio] : [{text:'この音声は日本語です。話された日本語の単語だけを、ひらがな・カタカナ・漢字で出力してください。中国語・韓国語・英語には訳さないでください。聞き取れなければ何も出力しないでください。'}, audio];
+    const body = {contents:[{role:'user', parts}]};
+    if (isTr) body.generationConfig = {audioTranscriptionConfig:{languageCodes:['ja-JP']}};
+    else body.generationConfig = {temperature:0};
+    try {
+      const j = await post(API + '/models/' + m + ':generateContent', body);
+      const t = partsText(j);
+      // ハングル・アルファベットだけの結果は日本語として取れていないので、次のモデルで取り直す
+      if (isTr && t && (/[가-힯]/.test(t) || /^[\sA-Za-z.,!?'-]+$/.test(t)) && list.length > 1) { last = new Error('not ja'); continue; }
+      trModel = m; return t;
+    }
     catch (e) { last = e; if (e.status !== 404 && e.status !== 400) throw e; }
   }
+  if (last && last.message === 'not ja') return '';
   throw last;
 }
 async function quip(prev, word) {
