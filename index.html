@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>認知シャッフル オンライン</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e2430;--panel:#163646;--line:#29526a;--ink:#f3efe6;--dim:#9fb6c2;--safe:#6fe3b4;--out:#ff6b5e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Dela Gothic One","M PLUS Rounded 1c",sans-serif;font-weight:400;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:2px solid var(--line);background:var(--panel);cursor:pointer;font-weight:800}
+button.go{background:var(--safe);color:#08251b;border-color:var(--safe)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--safe);outline-offset:2px}
+input,select{background:#0b1d27;border:2px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}
+.hidden{display:none!important}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:20px;margin-bottom:10px}
+.note{color:var(--dim);font-size:13px;margin:4px 0 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+label{display:block;margin:10px 0 4px;font-weight:800}
+.lvl{height:14px;border-radius:7px;background:#0b1d27;border:2px solid var(--line);position:relative;overflow:hidden;margin-top:8px}
+.lvl i{position:absolute;inset:0 auto 0 0;background:var(--safe);width:0}
+.lvl b{position:absolute;top:0;bottom:0;width:3px;background:var(--out)}
+.err{color:var(--out);font-weight:800;min-height:1.5em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:2px solid var(--line)}
+header h1{font-size:28px}
+header small{color:var(--dim);display:block;font-size:13px}
+#net{font-size:13px;color:var(--dim);text-align:right}
+</style>
+<header>
+  <div><h1>認知シャッフル</h1><small>自分の番が来たら、前の単語と関係ない単語をすぐ言え。関係あったらアウト。</small></div>
+  <div id="net">オフライン</div>
+</header>
+
+<!-- ホーム -->
+<style>
+#home .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.rng{display:flex;gap:10px;align-items:center}.rng input{flex:1;padding:0}.rng span{min-width:4em;text-align:right;font-weight:800}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500;margin-top:8px}.chk input{width:auto}
+</style>
+<main class="wrap" id="home">
+  <section class="card" style="margin-bottom:16px">
+    <h2>あなた</h2>
+    <label for="name">名前</label>
+    <input id="name" maxlength="16" placeholder="のばまん">
+    <label for="sens">マイク感度（しゃべった時だけ緑が赤線を超えるように）</label>
+    <div class="rng"><input id="sens" type="range" min="0" max="1" step="0.05"><span id="sensV"></span></div>
+    <div class="lvl"><i class="lv"></i><b class="th"></b></div>
+    <div class="row" style="margin-top:10px"><button id="btnMic">マイクを試す</button><span class="note">Discordで話しながらでOK。ヘッドホン推奨（スピーカーの声を拾うと誤判定します）。</span></div>
+  </section>
+  <div class="grid">
+    <section class="card">
+      <h2>部屋を作る（ホスト）</h2>
+      <label for="key">Gemini APIキー</label>
+      <input id="key" type="password" autocomplete="off" placeholder="AQ.… または AIza…">
+      <label class="chk"><input id="savekey" type="checkbox">このブラウザに保存する</label>
+      <p class="note">判定はホストのブラウザだけが行います。参加者にキーは渡りません。配信画面に映さないよう注意。</p>
+      <label for="limit">制限時間</label>
+      <div class="rng"><input id="limit" type="range" min="1" max="6" step="0.5"><span id="limitV"></span></div>
+      <label for="th">アウトになる関連度（低いほど厳しい）</label>
+      <div class="rng"><input id="th" type="range" min="0.2" max="0.9" step="0.05"><span id="thV"></span></div>
+      <label for="range">比べる相手</label>
+      <select id="range"><option value="1">直前の1語だけ</option><option value="3">直近3語のどれか</option></select>
+      <label class="chk"><input id="quip" type="checkbox">アウト時にGeminiがひとことツッコむ</label>
+      <div class="row" style="margin-top:12px"><button class="go" id="btnHost">部屋を作る</button><button id="btnTest">キーのテスト</button></div>
+      <p class="note" id="testOut"></p>
+    </section>
+    <section class="card">
+      <h2>参加する</h2>
+      <label for="code">部屋コード</label>
+      <input id="code" maxlength="8" placeholder="ホストに教えてもらう5文字" autocapitalize="off">
+      <div class="row" style="margin-top:12px"><button class="go" id="btnJoin">参加</button></div>
+      <p class="note">招待リンクから開いた場合はコードが入っています。</p>
+    </section>
+  </div>
+  <p class="err" id="err"></p>
+</main>
+
+<!-- ロビー -->
+<style>
+#code-big{font-size:clamp(40px,10vw,72px);letter-spacing:.08em}
+#lobby-list{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+</style>
+<main class="wrap hidden" id="lobby">
+  <section class="card">
+    <p class="note">部屋コード</p>
+    <div class="big" id="code-big"></div>
+    <div class="row" style="margin-top:10px"><button id="btnCopy">招待リンクをコピー</button><span class="note" id="copyOut"></span></div>
+    <h2 style="margin-top:18px">参加者</h2>
+    <div id="lobby-list"></div>
+    <div class="row"><button class="go" id="btnStart">ゲーム開始</button><span class="note" id="lobbyNote"></span></div>
+  </section>
+</main>
+
+<!-- ゲーム -->
+<style>
+.players{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.pl{padding:6px 14px;border-radius:999px;border:2px solid var(--line);background:var(--panel);font-weight:800}
+.pl.now{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pl.dead{opacity:.4;text-decoration:line-through}
+.pl.me::after{content:"（自分）";font-weight:500;font-size:13px}
+.stage{background:var(--panel);border:3px solid var(--line);border-radius:22px;padding:22px 18px;text-align:center;transition:border-color .15s}
+.stage.mine{border-color:var(--ink)}
+.stage.safe{border-color:var(--safe)}
+#who{font-size:20px;font-weight:800;color:var(--dim)}
+#who strong{color:var(--ink);font-size:28px}
+#word{font-size:clamp(44px,11vw,96px);margin:14px 0;min-height:1.1em;overflow-wrap:anywhere}
+#word.wait{color:var(--dim)}
+.bar{height:18px;border-radius:9px;background:#0b1d27;overflow:hidden;border:2px solid var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--ink)}
+.bar i.hot{background:var(--out)}
+#hint{color:var(--dim);margin-top:8px;min-height:1.5em}
+.meter{display:flex;align-items:center;gap:10px;margin-top:12px;font-weight:800}
+.meter .bar{flex:1;height:12px}
+.meter .bar i{background:var(--safe)}
+.meter .bar i.bad{background:var(--out)}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.tools input{flex:1;min-width:160px;width:auto}
+#log{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:6px}
+#log li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;background:var(--panel);border-left:6px solid var(--safe);border-radius:10px;padding:8px 12px}
+#log li.x{border-left-color:var(--out)}
+#log .w{font-weight:800;font-size:18px;overflow-wrap:anywhere}
+#log .m{color:var(--dim);font-size:13px;text-align:right}
+#log .r{grid-column:1/-1;color:var(--dim);font-size:13px}
+</style>
+<main class="wrap hidden" id="game">
+  <div class="players" id="prow"></div>
+  <section class="stage" id="stage">
+    <div id="who"></div>
+    <div id="word" class="big wait">…</div>
+    <div class="bar"><i id="timer"></i></div>
+    <div id="hint"></div>
+    <div class="meter"><span>関連度</span><div class="bar"><i id="meter"></i></div><span id="meterV">—</span></div>
+    <div class="lvl"><i class="lv"></i><b class="th"></b></div>
+  </section>
+  <div class="tools">
+    <input id="typed" placeholder="マイクが不調なとき：自分の番に単語を入力して Enter">
+  </div>
+  <ol id="log"></ol>
+</main>
+
+<style>
+#ov{position:fixed;inset:0;background:rgba(5,14,20,.82);display:grid;place-items:center;padding:16px;z-index:9}
+#ov .box{background:var(--panel);border:3px solid var(--out);border-radius:22px;padding:24px;max-width:560px;width:100%;text-align:center}
+#ov.win .box{border-color:var(--safe)}
+#ovT{font-size:clamp(34px,8vw,56px);color:var(--out)}
+#ov.win #ovT{color:var(--safe)}
+#ovW{font-size:28px;font-weight:800;margin:12px 0 4px;overflow-wrap:anywhere}
+#ovB{color:var(--dim)}
+#ovQ{font-size:20px;font-weight:800;margin:12px 0;min-height:1.5em}
+</style>
+<div id="ov" class="hidden" role="dialog" aria-modal="true">
+  <div class="box">
+    <h2 id="ovT"></h2>
+    <div id="ovW"></div>
+    <div id="ovB"></div>
+    <div id="ovQ"></div>
+    <button class="go" id="ovBtn">次へ（Space）</button>
+    <p class="note" id="ovWait">ホストが次へ進めます</p>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+const LS = 'cshuffle-online-v1';
+const PREFIX = 'nobaman-cshuffle-';
+
+/* ---------- 設定 ---------- */
+const S = {name:'', sens:0.55, key:'', savekey:false, limit:3, th:0.5, range:'1', quip:true};
+try { Object.assign(S, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
+const F = ['name','sens','key','savekey','limit','th','range','quip'];
+function toForm() { for (const k of F) { const el = $('#' + k); if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k]; } vals(); }
+function fromForm() {
+  for (const k of F) { const el = $('#' + k); S[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value.trim(); }
+  try { const o = Object.assign({}, S); if (!S.savekey) o.key = ''; localStorage.setItem(LS, JSON.stringify(o)); } catch (e) {}
+}
+function vals() {
+  $('#sensV').textContent = Math.round($('#sens').value * 100) + '%';
+  $('#limitV').textContent = (+$('#limit').value).toFixed(1) + '秒';
+  $('#thV').textContent = (+$('#th').value).toFixed(2);
+}
+for (const k of F) $('#' + k).addEventListener('input', () => { fromForm(); vals(); });
+const room = new URLSearchParams(location.search).get('room');
+if (room) $('#code').value = room;
+
+/* ---------- Gemini ---------- */
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key':S.key}, body:JSON.stringify(body)});
+  const txt = await r.text();
+  let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) { const e = new Error(r.status + ': ' + ((j && j.error && j.error.message) || txt.slice(0, 200))); e.status = r.status; throw e; }
+  return j;
+}
+const partsText = j => { const c = j && j.candidates && j.candidates[0]; return c && c.content && c.content.parts ? c.content.parts.map(p => p.text || '').join('') : ''; };
+const quote = a => a.map(x => '「' + x + '」').join('');
+
+async function decide(prev, word, b64) {
+  const input = [{type:'text', text:'直前の単語: ' + quote(prev) + (word ? '\n今の単語: 「' + word + '」' : '\n次の音声は、ゲームの参加者が今言った単語です。')}];
+  if (b64) input.push({type:'audio', data:b64, mime_type:'audio/wav'});
+  const subj = b64 ? '音声で話された単語' : '今の単語';
+  const j = await post(API + '/decisions', {model:'gemini-decision-1', input, questions:{
+    related:{type:'noul', instructions: subj + 'は、直前の単語' + quote(prev) + 'のどれかと関連していますか？ 意味が近い、連想できる、同じカテゴリ、セットで使う、定番の組み合わせ、有名な作品・人物・出来事でつながる、などは関連ありとします。音が似ているだけ（しりとり・ダジャレ）は関連なしとします。',
+      criteria:{true_description:'普通の人がすぐ思いつくつながりがある', false_description:'つながりがない、またはかなりこじつけないとつながらない'}},
+    valid:{type:'noul', instructions: subj + 'は、実在する意味のある単語ですか？',
+      criteria:{true_description:'意味のある単語がはっきり言われている', false_description:'無言・雑音・「えーと」などのつなぎ言葉だけ・意味のない音や造語'}}
+  }});
+  const a = j.answers || {};
+  return {related: a.related ? a.related.noul : 0, valid: a.valid ? a.valid.noul : 1};
+}
+let trModel = null;
+async function transcribe(b64) {
+  const audio = {inline_data:{mime_type:'audio/wav', data:b64}};
+  const list = trModel ? [trModel] : ['gemini-3.5-transcribe', 'gemini-3.5-flash-lite'];
+  let last;
+  for (const m of list) {
+    const parts = m.includes('transcribe') ? [audio] : [{text:'この音声で話された日本語の単語だけを出力してください。聞き取れなければ何も出力しないでください。'}, audio];
+    try { const j = await post(API + '/models/' + m + ':generateContent', {contents:[{role:'user', parts}]}); trModel = m; return partsText(j); }
+    catch (e) { last = e; if (e.status !== 404 && e.status !== 400) throw e; }
+  }
+  throw last;
+}
+async function quip(prev, word) {
+  const j = await post(API + '/models/gemini-3.5-flash-lite:generateContent', {contents:[{role:'user', parts:[{text:
+    'ゲームで「' + prev + '」の次に「' + word + '」と言ってアウトになった人がいます。2つがどうつながっているか、20文字以内の関西弁っぽいツッコミを1つだけ書いてください。前置き不要。'}]}],
+    generationConfig:{temperature:0.9, maxOutputTokens:60}});
+  return partsText(j).trim().split('\n')[0];
+}
+$('#btnTest').addEventListener('click', async () => {
+  fromForm();
+  const o = $('#testOut');
+  if (!S.key) { o.textContent = 'キーを入れてください'; return; }
+  o.textContent = 'テスト中…'; const t = performance.now();
+  try { const d = await decide(['りんご'], 'ニュートン'); o.textContent = 'OK！ りんご→ニュートン 関連度 ' + d.related.toFixed(2) + '（' + Math.round(performance.now() - t) + 'ms）'; }
+  catch (e) { o.textContent = '失敗：' + e.message; }
+});
+
+/* ---------- マイク（自分の声だけ） ---------- */
+let A = null;
+const V = {on:false, start:0, loud:0, above:0};
+const thr = () => 0.004 + (1 - S.sens) * 0.06;
+async function initAudio() {
+  if (A) { if (A.ctx.state === 'suspended') A.ctx.resume(); return; }
+  const ctx = new AudioContext();
+  const mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  const proc = ctx.createScriptProcessor(2048, 1, 1);
+  ctx.createMediaStreamSource(mic).connect(proc); proc.connect(ctx.destination);
+  A = {ctx, mic, proc, rate:ctx.sampleRate, chunks:[], level:0, block:2048 / ctx.sampleRate * 1000};
+  proc.onaudioprocess = e => {
+    const d = new Float32Array(e.inputBuffer.getChannelData(0)), t = performance.now();
+    let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+    A.level = Math.sqrt(s / d.length);
+    A.chunks.push({t, d});
+    while (A.chunks.length && t - A.chunks[0].t > 8000) A.chunks.shift();
+    vad(A.level, t);
+  };
+}
+$('#btnMic').addEventListener('click', async () => {
+  try { await initAudio(); $('#err').textContent = ''; } catch (e) { $('#err').textContent = 'マイクを使えません：' + e.message; }
+});
+
+// 自分の番の状態（各ブラウザで計る）
+let L = {turnId:null, t0:0, onset:null, sent:false};
+const myTurn = () => VIEW && VIEW.phase === 'listen' && VIEW.players[VIEW.i] && VIEW.players[VIEW.i].id === ME && L.turnId === VIEW.turnId && !L.sent;
+
+function vad(r, t) {
+  if (!myTurn()) { V.on = false; V.above = 0; return; }
+  if (r > thr()) {
+    V.above++; V.loud = t;
+    if (!V.on && V.above >= 2) { V.on = true; V.start = t - A.block * 2; if (!L.onset) L.onset = V.start; }
+  } else {
+    V.above = 0;
+    if (V.on && t - V.loud > 380) { V.on = false; segment(V.start, t); }
+  }
+  if (V.on && t - V.start > 3500) { V.on = false; segment(V.start, t); }
+}
+function segment(start, end) {
+  const pick = A.chunks.filter(c => c.t >= start - 300 && c.t <= end + 50);
+  if (!pick.length) return;
+  const n = pick.reduce((a, c) => a + c.d.length, 0), all = new Float32Array(n); let o = 0;
+  for (const c of pick) { all.set(c.d, o); o += c.d.length; }
+  L.sent = true;
+  send({t:'audio', turnId:L.turnId, rt:L.onset - L.t0, b64:wav16k(all, A.rate)});
+}
+function wav16k(src, rate) {
+  const ratio = rate / 16000, len = Math.floor(src.length / ratio);
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(src.length, Math.floor((i + 1) * ratio));
+    let s = 0; for (let k = a; k < b; k++) s += src[k];
+    const x = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  const u = new Uint8Array(buf); let bin = '';
+  for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/* ---------- 通信（PeerJS） ---------- */
+let peer = null, conn = null, IS_HOST = false, ME = null, CODE = '';
+const conns = new Map();
+const net = t => { $('#net').textContent = t; };
+const randCode = () => Array.from({length:5}, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('');
+
+function send(m) {
+  if (IS_HOST) hostHandle(m, ME);
+  else if (conn && conn.open) conn.send(m);
+}
+function needName() {
+  fromForm();
+  if (!S.name) { $('#err').textContent = '名前を入れてください'; return false; }
+  if (typeof Peer === 'undefined') { $('#err').textContent = '通信ライブラリを読み込めませんでした。ネット接続を確認してください。'; return false; }
+  return true;
+}
+
+$('#btnHost').addEventListener('click', async () => {
+  if (!needName()) return;
+  if (!S.key) { $('#err').textContent = 'ホストはGemini APIキーが必要です'; return; }
+  try { await initAudio(); } catch (e) { $('#err').textContent = 'マイクを使えません（入力欄で代用できます）：' + e.message; }
+  IS_HOST = true;
+  const open = () => {
+    CODE = randCode();
+    peer = new Peer(PREFIX + CODE);
+    peer.on('open', id => {
+      ME = id; net('ホスト中 ・部屋 ' + CODE);
+      H.players = [{id:ME, n:S.name, alive:true, c:0}];
+      showScreen('lobby'); broadcast();
+    });
+    peer.on('connection', c => {
+      c.on('open', () => { conns.set(c.peer, c); broadcast(); });
+      c.on('data', m => hostHandle(m, c.peer));
+      c.on('close', () => { conns.delete(c.peer); dropPlayer(c.peer); });
+    });
+    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); open(); } else net('通信エラー：' + e.type); });
+  };
+  open();
+});
+
+$('#btnJoin').addEventListener('click', async () => {
+  if (!needName()) return;
+  const code = $('#code').value.trim().toLowerCase();
+  if (!code) { $('#err').textContent = '部屋コードを入れてください'; return; }
+  try { await initAudio(); } catch (e) { $('#err').textContent = 'マイクを使えません（入力欄で代用できます）：' + e.message; }
+  $('#err').textContent = '接続中…';
+  peer = new Peer();
+  peer.on('open', id => {
+    ME = id; CODE = code;
+    conn = peer.connect(PREFIX + code, {reliable:true});
+    conn.on('open', () => { $('#err').textContent = ''; net('参加中 ・部屋 ' + code); conn.send({t:'join', name:S.name}); });
+    conn.on('data', m => { if (m && m.t === 'state') render(m.s); });
+    conn.on('close', () => { net('ホストとの接続が切れました'); showOv('切断', '', 'ホストとの接続が切れました。ページを再読み込みして入り直してください。', null); });
+  });
+  peer.on('error', e => { $('#err').textContent = e.type === 'peer-unavailable' ? 'その部屋は見つかりません（コード違い、またはホストが閉じた）' : '通信エラー：' + e.type; });
+});
+
+$('#btnCopy').addEventListener('click', async () => {
+  const url = location.origin + location.pathname + '?room=' + CODE;
+  try { await navigator.clipboard.writeText(url); $('#copyOut').textContent = 'コピーしました'; } catch (e) { $('#copyOut').textContent = url; }
+});
+
+/* ---------- ホスト側の進行 ---------- */
+const H = {players:[], i:0, chain:[], log:[], used:new Set(), phase:'lobby', turnId:0, turnAt:0, word:'', hint:'', meter:null, ov:null, limit:3, th:0.5};
+const clean = s => (s || '').replace(/[「」『』"'“”。、．，.,!！?？…・〜~\s]/g, '').slice(0, 24);
+const norm = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).toLowerCase();
+const hcur = () => H.players[H.i];
+
+function snapshot() {
+  return {players:H.players, i:H.i, chain:H.chain.slice(-3), log:H.log.slice(0, 30), phase:H.phase, turnId:H.turnId,
+    word:H.word, hint:H.hint, meter:H.meter, ov:H.ov, limit:H.limit, th:H.th, code:CODE, host:ME};
+}
+function broadcast() {
+  const s = snapshot();
+  for (const c of conns.values()) if (c.open) c.send({t:'state', s});
+  render(s);
+}
+function hostHandle(m, from) {
+  if (!m) return;
+  if (m.t === 'join') {
+    const ex = H.players.find(p => p.id === from);
+    if (ex) ex.n = m.name;
+    else H.players.push({id:from, n:String(m.name).slice(0, 16), alive:H.phase === 'lobby', c:0});
+    broadcast(); return;
+  }
+  const p = hcur();
+  if (H.phase !== 'listen' || !p || p.id !== from || m.turnId !== H.turnId) return;
+  if (m.t === 'timeout') return hout(p, '', '時間切れ（' + H.limit.toFixed(1) + '秒以内に声が出なかった）', null, null);
+  if (m.t === 'audio') return hjudge(null, m.b64, m.rt);
+  if (m.t === 'typed') return hjudge(clean(m.word), null, m.rt);
+}
+function dropPlayer(id) {
+  const k = H.players.findIndex(p => p.id === id);
+  if (k < 0) return;
+  if (H.phase === 'lobby') { H.players.splice(k, 1); if (H.i >= H.players.length) H.i = 0; broadcast(); return; }
+  const p = H.players[k];
+  if (p.alive && k === H.i && H.phase === 'listen') hout(p, '', '回線が切れた', null, null);
+  else { p.alive = false; p.n += '（切断）'; broadcast(); }
+}
+function hstart() {
+  fromForm();
+  H.limit = +S.limit; H.th = +S.th;
+  H.players.forEach(p => { p.alive = true; p.c = 0; p.n = p.n.replace('（切断）', ''); });
+  H.players = H.players.filter(p => p.id === ME || conns.has(p.id));
+  H.chain = []; H.log = []; H.used = new Set(); H.i = 0; H.ov = null;
+  hturn();
+}
+function hturn(hint) {
+  H.phase = 'listen'; H.turnId++; H.turnAt = performance.now();
+  const prev = H.chain.at(-1);
+  H.word = prev ? '「' + prev.word + '」の次' : 'なんでも言え！';
+  H.hint = hint || ''; H.meter = null; H.ov = null;
+  broadcast();
+}
+function hnext() {
+  const n = H.players.length;
+  for (let k = 1; k <= n; k++) { const j = (H.i + k) % n; if (H.players[j].alive) { H.i = j; return; } }
+}
+async function hjudge(typed, b64, rt) {
+  const p = hcur(), tid = H.turnId;
+  H.phase = 'judge'; H.hint = '判定中…'; broadcast();
+  const prev = H.chain.slice(-(+S.range)).map(c => c.word);
+  const t0 = performance.now();
+  let word, d;
+  try {
+    const r = await Promise.all([typed ? Promise.resolve(typed) : transcribe(b64), prev.length ? decide(prev, typed, b64) : Promise.resolve(null)]);
+    word = clean(r[0]); d = r[1];
+  } catch (e) {
+    if (tid !== H.turnId) return;
+    H.phase = 'paused';
+    H.ov = {title:'APIエラー', word:'', body:e.message, quip:'', win:false, btn:'同じ人からやり直す', act:'retry'};
+    broadcast(); return;
+  }
+  if (tid !== H.turnId) return;
+  const ms = Math.round(performance.now() - t0);
+  if (!word) return hturn('聞き取れなかったので、もう一回！');
+  H.word = word; H.meter = d ? d.related : null; H.hint = '判定 ' + (ms / 1000).toFixed(2) + '秒';
+  if (H.used.has(norm(word))) return hout(p, word, 'もう出た単語', H.meter, rt);
+  if (d && d.valid < 0.2) return hout(p, word, '単語として認められない', H.meter, rt);
+  if (d && d.related >= H.th) return hout(p, word, '「' + H.chain.at(-1).word + '」と関連あり', d.related, rt, true);
+  H.chain.push({word, p:p.n}); H.used.add(norm(word)); p.c++;
+  H.log.unshift({word, p:p.n, score:H.meter, ok:true, rt});
+  H.phase = 'safe'; broadcast();
+  setTimeout(() => { if (H.turnId === tid && H.phase === 'safe') { hnext(); hturn(); } }, 700);
+}
+function hout(p, word, why, score, rt, related) {
+  H.phase = 'out'; p.alive = false;
+  H.log.unshift({word, p:p.n, score, ok:false, why, rt});
+  const left = H.players.filter(x => x.alive);
+  const solo = H.players.length === 1;
+  const over = solo || left.length <= 1;
+  let body = why + (score != null ? '（関連度 ' + score.toFixed(2) + '）' : '');
+  if (solo) body += ' ／ 連鎖 ' + H.chain.length + '語';
+  H.ov = {title:p.n + ' アウト！', word:word ? '「' + word + '」' : '', body, quip:'', win:false, btn:over ? '結果へ' : '次へ（Space）', act:over ? 'result' : 'next'};
+  broadcast();
+  if (S.quip && related && word) {
+    const tid = H.turnId;
+    quip(H.chain.at(-1).word, word).then(t => { if (H.turnId === tid && H.ov) { H.ov.quip = t; broadcast(); } }).catch(() => {});
+  }
+}
+function hov() {
+  if (!H.ov) return;
+  const act = H.ov.act;
+  if (act === 'retry') return hturn();
+  if (act === 'next') { hnext(); return hturn(); }
+  if (act === 'result') {
+    const left = H.players.filter(x => x.alive);
+    H.phase = 'over';
+    H.ov = H.players.length === 1
+      ? {title:H.chain.length + '語つないだ', word:'', body:'ソロ記録', quip:'', win:true, btn:'もう一回', act:'again'}
+      : {title:left[0] ? left[0].n + ' の勝ち！' : '全員アウト', word:'', body:'連鎖 ' + H.chain.length + '語', quip:'', win:true, btn:'もう一回', act:'again'};
+    return broadcast();
+  }
+  if (act === 'again') return hstart();
+}
+$('#btnStart').addEventListener('click', () => { if (IS_HOST) hstart(); });
+$('#ovBtn').addEventListener('click', () => { if (IS_HOST) hov(); });
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && IS_HOST && H.ov && document.activeElement !== $('#typed') && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); hov(); }
+});
+
+/* ---------- 画面（全員共通） ---------- */
+let VIEW = null, seenTurn = null, seenAt = 0;
+function showScreen(n) { for (const s of ['home', 'lobby', 'game']) $('#' + s).classList.toggle('hidden', s !== n); }
+function showOv(t, w, b, btn, win, quipText) {
+  $('#ovT').textContent = t; $('#ovW').textContent = w || ''; $('#ovB').textContent = b || ''; $('#ovQ').textContent = quipText || '';
+  $('#ov').className = win ? 'win' : '';
+  $('#ovBtn').classList.toggle('hidden', !btn); if (btn) $('#ovBtn').textContent = btn;
+  $('#ovWait').classList.toggle('hidden', !!btn);
+}
+function render(s) {
+  VIEW = s;
+  if (s.phase === 'lobby') {
+    showScreen('lobby');
+    $('#code-big').textContent = s.code;
+    const box = $('#lobby-list'); box.innerHTML = '';
+    for (const p of s.players) { const d = document.createElement('span'); d.className = 'pl' + (p.id === ME ? ' me' : ''); d.textContent = p.n; box.append(d); }
+    $('#btnStart').classList.toggle('hidden', !IS_HOST);
+    $('#lobbyNote').textContent = IS_HOST ? '全員そろったら開始。1人ならソロで連鎖記録。' : 'ホストの開始待ち…';
+    return;
+  }
+  showScreen('game');
+  if (s.turnId !== seenTurn) {
+    seenTurn = s.turnId; seenAt = performance.now();
+    const p = s.players[s.i];
+    if (s.phase === 'listen' && p && p.id === ME) { L = {turnId:s.turnId, t0:performance.now(), onset:null, sent:false}; V.on = false; V.above = 0; }
+  }
+  const row = $('#prow'); row.innerHTML = '';
+  s.players.forEach((p, k) => {
+    const d = document.createElement('span');
+    d.className = 'pl' + (k === s.i && s.phase !== 'over' ? ' now' : '') + (p.alive ? '' : ' dead') + (p.id === ME ? ' me' : '');
+    d.textContent = p.n + (p.c ? ' ' + p.c : '');
+    row.append(d);
+  });
+  const p = s.players[s.i] || {n:''};
+  const mine = p.id === ME;
+  $('#who').innerHTML = '';
+  const st = document.createElement('strong'); st.textContent = mine ? 'あなた' : p.n;
+  $('#who').append(st, document.createTextNode(mine ? 'の番！しゃべれ！' : ' の番'));
+  const w = $('#word'); w.textContent = s.word; w.className = 'big' + (s.phase === 'listen' ? ' wait' : '');
+  $('#stage').className = 'stage' + (s.phase === 'safe' ? ' safe' : mine && s.phase === 'listen' ? ' mine' : '');
+  $('#hint').textContent = s.hint;
+  const m = $('#meter');
+  if (s.meter == null) { m.style.width = '0'; $('#meterV').textContent = '—'; }
+  else { m.style.width = (s.meter * 100) + '%'; m.className = s.meter >= s.th ? 'bad' : ''; $('#meterV').textContent = s.meter.toFixed(2); }
+  const ol = $('#log'); ol.innerHTML = '';
+  for (const e of s.log) {
+    const li = document.createElement('li'); li.className = e.ok ? '' : 'x';
+    const a = document.createElement('span'); a.className = 'w'; a.textContent = e.word || '（無言）';
+    const b = document.createElement('span'); b.className = 'm';
+    b.textContent = e.p + (e.score != null ? ' ・関連度 ' + e.score.toFixed(2) : '') + (e.rt != null ? ' ・' + (e.rt / 1000).toFixed(2) + '秒' : '');
+    li.append(a, b);
+    if (e.why) { const r = document.createElement('span'); r.className = 'r'; r.textContent = e.why; li.append(r); }
+    ol.append(li);
+  }
+  if (s.ov) showOv(s.ov.title, s.ov.word, s.ov.body, IS_HOST ? s.ov.btn : null, s.ov.win, s.ov.quip);
+  else $('#ov').className = 'hidden';
+}
+$('#typed').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const w = clean(e.target.value); e.target.value = '';
+  if (!w || !myTurn()) return;
+  if (!L.onset) L.onset = performance.now();
+  L.sent = true;
+  send({t:'typed', turnId:L.turnId, rt:L.onset - L.t0, word:w});
+});
+
+function loop() {
+  const lv = A ? Math.min(1, A.level / 0.1) : 0, th = Math.min(1, thr() / 0.1);
+  $$('.lv').forEach(x => { x.style.width = (lv * 100) + '%'; });
+  $$('.th').forEach(x => { x.style.left = (th * 100) + '%'; });
+  const bar = $('#timer');
+  if (VIEW && VIEW.phase === 'listen') {
+    const lim = VIEW.limit * 1000;
+    if (myTurn()) {
+      const el = performance.now() - L.t0;
+      if (!L.onset) {
+        const r = Math.max(0, 1 - el / lim);
+        bar.style.width = (r * 100) + '%'; bar.className = r < 0.35 ? 'hot' : '';
+        if (el >= lim) { L.sent = true; send({t:'timeout', turnId:L.turnId}); }
+      } else { bar.style.width = '100%'; bar.className = ''; $('#hint').textContent = '聞いてる…（' + ((L.onset - L.t0) / 1000).toFixed(2) + '秒で発声）'; }
+    } else {
+      const r = Math.max(0, 1 - (performance.now() - seenAt) / lim);
+      bar.style.width = (r * 100) + '%'; bar.className = r < 0.35 ? 'hot' : '';
+    }
+  } else bar.style.width = '0';
+  // ホストの保険：参加者が固まったら打ち切る
+  if (IS_HOST && H.phase === 'listen' && performance.now() - H.turnAt > H.limit * 1000 + 10000) hout(hcur(), '', '反応なし（回線か音声の不調）', null, null);
+  requestAnimationFrame(loop);
+}
+toForm();
+loop();
+}
+</script>
+</body>
+</html>
