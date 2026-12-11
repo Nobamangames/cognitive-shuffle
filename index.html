@@ -241,9 +241,9 @@ async function transcribe(b64) {
       if (isTr && t && (/[가-힯]/.test(t) || /^[\sA-Za-z.,!?'-]+$/.test(t)) && list.length > 1) { last = new Error('not ja'); continue; }
       trModel = m; return t;
     }
-    catch (e) { last = e; if (e.status !== 404 && e.status !== 400) throw e; }
+    catch (e) { last = e; if (e.status !== 404 && e.status !== 400 && e.status !== 429) throw e; }
   }
-  if (last && last.message === 'not ja') return '';
+  if (last && (last.message === 'not ja' || last.status === 429)) return '';
   throw last;
 }
 async function quip(prev, word) {
@@ -269,6 +269,7 @@ async function initAudio() {
   if (A) { if (A.ctx.state === 'suspended') A.ctx.resume(); return; }
   const ctx = new AudioContext();
   const mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  initRec();
   const proc = ctx.createScriptProcessor(2048, 1, 1);
   ctx.createMediaStreamSource(mic).connect(proc); proc.connect(ctx.destination);
   A = {ctx, mic, proc, rate:ctx.sampleRate, chunks:[], level:0, block:2048 / ctx.sampleRate * 1000};
@@ -300,13 +301,39 @@ function vad(r, t) {
   }
   if (V.on && t - V.start > 3500) { V.on = false; segment(V.start, t); }
 }
+// Chrome内蔵の音声認識（無料・回数制限なし）で文字にする。取れなければホスト側でGeminiが書き起こす
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recOn = false, recSid = 0, recRes = [];
+function initRec() {
+  if (!SR || rec) return;
+  rec = new SR(); rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    const now = performance.now();
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      let o = recRes.find(x => x.sid === recSid && x.i === i);
+      if (!o) { o = {sid:recSid, i, t:now}; recRes.push(o); }
+      o.text = e.results[i][0].transcript; o.final = e.results[i].isFinal;
+    }
+    while (recRes.length > 60) recRes.shift();
+  };
+  rec.onend = () => { recSid++; if (recOn) setTimeout(() => { try { rec.start(); } catch (e) {} }, 100); };
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') recOn = false; };
+  recOn = true; try { rec.start(); } catch (e) {}
+}
+async function waitText(start) {
+  const pick = () => recRes.filter(x => x.t >= start - 150);
+  const until = performance.now() + 900;
+  while (performance.now() < until) { const xs = pick(); if (xs.length && xs.every(x => x.final)) break; await new Promise(r => setTimeout(r, 80)); }
+  return clean(pick().map(x => x.text).join(''));
+}
 function segment(start, end) {
   const pick = A.chunks.filter(c => c.t >= start - 300 && c.t <= end + 50);
   if (!pick.length) return;
   const n = pick.reduce((a, c) => a + c.d.length, 0), all = new Float32Array(n); let o = 0;
   for (const c of pick) { all.set(c.d, o); o += c.d.length; }
   L.sent = true;
-  send({t:'audio', turnId:L.turnId, rt:L.onset - L.t0, b64:wav16k(all, A.rate)});
+  const tid = L.turnId, rt = L.onset - L.t0, b64 = wav16k(all, A.rate);
+  waitText(start).then(text => send({t:'audio', turnId:tid, rt, b64, text}));
 }
 function wav16k(src, rate) {
   const ratio = rate / 16000, len = Math.floor(src.length / ratio);
@@ -415,7 +442,7 @@ function hostHandle(m, from) {
   const p = hcur();
   if (H.phase !== 'listen' || !p || p.id !== from || m.turnId !== H.turnId) return;
   if (m.t === 'timeout') return hout(p, '', '時間切れ（' + H.limit.toFixed(1) + '秒以内に声が出なかった）', null, null);
-  if (m.t === 'audio') return hjudge(null, m.b64, m.rt);
+  if (m.t === 'audio') { const tx = clean(String(m.text || '')); return tx ? hjudge(tx, null, m.rt) : hjudge(null, m.b64, m.rt); }
   if (m.t === 'typed') return hjudge(clean(m.word), null, m.rt);
 }
 function dropPlayer(id) {
